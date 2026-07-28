@@ -1,0 +1,30 @@
+diff --git a/common/tls/std_client.go b/common/tls/std_client.go
+index 80fa6cb..44ab756 100644
+--- a/common/tls/std_client.go
++++ b/common/tls/std_client.go
+@@ -122,6 +122,10 @@ func newSTDClient(ctx context.Context, logger logger.ContextLogger, serverAddres
+ 	} else if serverAddress != "" {
+ 		serverName = serverAddress
+ 	}
++	// OneRing: onering:real:bug → SNI = real domain
++	if real, _ := ParseOneRing(serverName); real != "" {
++		serverName = real
++	}
+ 	if serverName == "" && !options.Insecure && !allowEmptyServerName {
+ 		return nil, errMissingServerName
+ 	}
+diff --git a/common/tls/utls_client.go b/common/tls/utls_client.go
+index 16d0352..31f17ed 100644
+--- a/common/tls/utls_client.go
++++ b/common/tls/utls_client.go
+@@ -195,6 +195,10 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
+ 	} else if serverAddress != "" {
+ 		serverName = serverAddress
+ 	}
++	// OneRing: onering:real:bug → SNI = real domain
++	if real, _ := ParseOneRing(serverName); real != "" {
++		serverName = real
++	}
+ 	if serverName == "" && !options.Insecure && !allowEmptyServerName {
+ 		return nil, errMissingServerName
+ 	}

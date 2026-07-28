@@ -1,0 +1,6 @@
+# fetched / built (not part of kit)
+sing-box/
+dist/
+*.onering
+*.onering.exe
+sing-box.*.onering*
