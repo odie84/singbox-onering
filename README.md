@@ -1,30 +1,39 @@
-# singbox-onering (JhopanStore)
+# singbox-onering
 
-Build **sing-box** dengan patch SNI OneRing — `onering:REAL:BUG`.
+> **sing-box** dengan patch OneRing SNI — bypass DPI tanpa domain pointing ke Cloudflare.
 
-- TCP / address → bug domain (CDN/host gratis)
-- TLS SNI → real domain milikmu
-- **3 file diubah** di sing-box (`onering.go` baru + patch `std_client` + `utls_client`)
-- Kit ini: patch + script saja — bukan fork penuh sing-box
+```
+onering:REAL_DOMAIN:BUG_DOMAIN
+   ↓                    ↓
+TLS SNI             TCP / server
+(real milikmu)      (CDN/bug gratis)
+```
 
-| | |
-|---|---|
-| **Developer** | **JhopanStore** |
-| **Repo** | https://github.com/jhopan/singbox-onering |
-| **Engine base** | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) |
-| **Credit metode** | [dharak36/xray-onering](https://github.com/dharak36/xray-onering) |
-| **Default base** | sing-box `v1.11.0` (bisa diganti) |
-| **License kit** | MIT |
+ISP hanya melihat koneksi ke CDN publik. Server menerima TLS dengan SNI domain kamu sendiri.
 
 ---
 
-## Download binary (prebuilt)
+<div align="center">
 
-> **https://github.com/jhopan/singbox-onering/releases**
+| | |
+|---|---|
+| 👨‍💻 **Developer** | JhopanStore |
+| 🔧 **Engine** | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) |
+| 💡 **Credit metode** | [dharak36/xray-onering](https://github.com/dharak36/xray-onering) |
+| 📦 **Base default** | sing-box `v1.11.0` |
+| 📄 **Lisensi kit** | MIT |
 
-| File | Platform | Cocok untuk |
+</div>
+
+---
+
+## ⬇️ Download Prebuilt Binary
+
+**👉 https://github.com/jhopan/singbox-onering/releases**
+
+| File | OS | Perangkat |
 |---|---|---|
-| `sing-box.linux.arm64.onering` | Linux ARM64 | OpenWrt / STB / Pi / VPS ARM |
+| `sing-box.linux.arm64.onering` | Linux ARM64 | OpenWrt / STB / Raspberry Pi / VPS ARM |
 | `sing-box.linux.amd64.onering` | Linux x64 | VPS / server / desktop Linux |
 | `sing-box.linux.armv7.onering` | Linux ARMv7 | OpenWrt 32-bit / router lama |
 | `sing-box.windows.amd64.onering.exe` | Windows x64 | Desktop / laptop Windows |
@@ -37,107 +46,17 @@ sha256sum -c SHA256SUMS.txt
 
 ---
 
-## Isi repo
+## 🔬 Cara Kerja OneRing
 
 ```
-singbox-onering/
-├── onering.patch   # patch std_client + utls_client (+8 baris)
-├── onering.go      # ParseOneRing() — file baru di common/tls
-├── apply.sh        # pilih versi → clone sing-box → apply
-├── build.sh        # --ver → apply + build binary
-├── verify.sh       # cek patch / binary
-├── LICENSE         # MIT © JhopanStore
-└── README.md
+Config:  server_name = "onering:neva.jhopanstore.my.id:support.zoom.us"
+                                  ┌─────────────┘         └──────────────┐
+                                  │ real domain                bug domain │
+                                  ▼                                       ▼
+          TLS SNI ──────► neva.jhopanstore.my.id    TCP ──────► support.zoom.us IP
 ```
 
----
-
-## Syarat build
-
-| Syarat | Keterangan |
-|---|---|
-| Go 1.24+ | `go version` |
-| Git | clone sing-box base |
-| Internet | saat pertama `apply.sh` |
-| Windows | pakai Git Bash / WSL |
-
----
-
-## Build
-
-### Satu perintah
-
-```bash
-bash build.sh --ver v1.11.0 linux-arm64
-bash build.sh -v 1.11.0 all
-bash build.sh --force --ver v1.12.0 all
-```
-
-### Dua langkah
-
-```bash
-bash apply.sh v1.11.0
-bash build.sh linux-arm64
-```
-
-### Semua platform
-
-```bash
-bash build.sh --ver v1.11.0 all
-# → dist/sing-box.linux.arm64.onering
-# → dist/sing-box.linux.amd64.onering
-# → dist/sing-box.windows.amd64.onering.exe
-```
-
-Target lain:
-
-```bash
-bash build.sh linux-arm        # ARMv7 32-bit
-bash build.sh windows-arm64    # Windows ARM
-bash build.sh host             # OS sekarang
-bash build.sh custom darwin arm64   # macOS
-```
-
-### Target lengkap
-
-| Target | Platform |
-|---|---|
-| `host` | OS sekarang |
-| `linux-arm64` | OpenWrt / STB / Pi |
-| `linux-amd64` | VPS / Linux |
-| `linux-arm` | OpenWrt 32-bit (GOARM=7) |
-| `windows-amd64` | Windows x64 |
-| `windows-arm64` | Windows ARM |
-| `all` | arm64+amd64 linux + win amd64 |
-| `custom goos goarch` | bebas |
-
-### Versi sing-box
-
-```bash
-bash apply.sh --list          # lihat tag tersedia
-bash build.sh --force --ver v1.12.0 all
-```
-
-### Verifikasi
-
-```bash
-bash verify.sh
-./dist/sing-box.linux.amd64.onering version
-```
-
----
-
-## Cara OneRing bekerja di sing-box
-
-```
-"server_name": "onering:neva.jhopanstore.my.id:support.zoom.us"
-                          │ real domain             │ bug domain
-                          ↓                         ↓
-TCP connect  ────────────────────────────────► bug domain IP (CDN)
-TLS SNI      ────────────────────────────────► real domain
-```
-
-Patch ada di `common/tls/std_client.go` dan `utls_client.go`:
+**Patch** di `common/tls/std_client.go` + `utls_client.go` — dua titik terpusat yang dipakai **semua protocol** sing-box:
 
 ```go
 // OneRing: onering:real:bug → SNI = real domain
@@ -146,9 +65,94 @@ if real, _ := ParseOneRing(serverName); real != "" {
 }
 ```
 
+**Protocol yang didukung** (semua yang pakai TLS outbound):
+
+| Protocol | ✅ |
+|---|---|
+| VLESS | ✅ |
+| VMess | ✅ |
+| Trojan | ✅ |
+| Hysteria / Hysteria2 | ✅ |
+| TUIC | ✅ |
+| AnyTLS | ✅ |
+| ShadowTLS | ✅ |
+| + semua protocol sing-box lainnya | ✅ |
+
 ---
 
-## Config sing-box
+## 📦 Isi Repo
+
+```
+singbox-onering/
+├── onering.patch   ← patch std_client + utls_client (+8 baris)
+├── onering.go      ← ParseOneRing() — file baru di common/tls
+├── apply.sh        ← pilih versi → clone sing-box → apply patch
+├── build.sh        ← --ver VER → apply + build binary
+├── verify.sh       ← cek patch / tree / binary
+├── LICENSE         ← MIT © JhopanStore
+└── README.md
+
+# setelah build (gitignored):
+sing-box/           ← source tree yang diunduh + dipatch
+dist/               ← binary output
+```
+
+---
+
+## 🛠️ Build dari Source
+
+### Syarat
+
+| Syarat | Info |
+|---|---|
+| Go 1.24+ | cek: `go version` |
+| Git | untuk clone sing-box base |
+| Internet | saat pertama `apply.sh` |
+| Windows | gunakan Git Bash atau WSL |
+
+### Satu Perintah (Recommended)
+
+```bash
+bash build.sh --ver v1.11.0 all           # semua platform utama
+bash build.sh --ver v1.11.0 linux-arm64   # hanya arm64
+bash build.sh -v 1.11.0 windows-amd64    # Windows
+bash build.sh --force --ver v1.12.0 all  # paksa re-clone versi baru
+```
+
+### Dua Langkah
+
+```bash
+bash apply.sh v1.11.0    # unduh + patch
+bash build.sh linux-arm64
+```
+
+### Semua Target
+
+| Target | Platform | Gunakan untuk |
+|---|---|---|
+| `host` | OS sekarang | test lokal |
+| `linux-arm64` | Linux ARM64 | OpenWrt / STB / Pi / VPS ARM |
+| `linux-amd64` | Linux x64 | VPS / server |
+| `linux-arm` | Linux ARMv7 | OpenWrt 32-bit (GOARM=7) |
+| `windows-amd64` | Windows x64 | desktop |
+| `windows-arm64` | Windows ARM | Surface / Snapdragon |
+| `all` | arm64+amd64+win64 | release bundle |
+| `custom GOOS GOARCH` | bebas | macOS, FreeBSD, dll |
+
+### Manajemen Versi
+
+```bash
+bash apply.sh --list                         # lihat tag sing-box terbaru
+bash build.sh --force --ver v1.12.0 all     # naik versi
+bash verify.sh
+./dist/sing-box.linux.amd64.onering version
+```
+
+---
+
+## ⚙️ Config sing-box
+
+### VLESS + WebSocket + TLS
 
 ```json
 {
@@ -156,7 +160,7 @@ if real, _ := ParseOneRing(serverName); real != "" {
     "type": "vless",
     "server": "support.zoom.us",
     "server_port": 443,
-    "uuid": "UUID-MU",
+    "uuid": "UUID-KAMU",
     "tls": {
       "enabled": true,
       "server_name": "onering:neva.jhopanstore.my.id:support.zoom.us",
@@ -176,31 +180,47 @@ if real, _ := ParseOneRing(serverName); real != "" {
 }
 ```
 
-| Field | Value |
-|---|---|
-| `server` | bug domain (CDN) |
-| `server_name` | `onering:REAL:BUG` |
-| WS `Host` | real domain |
+### Trojan + TLS
+
+```json
+{
+  "outbounds": [{
+    "type": "trojan",
+    "server": "support.zoom.us",
+    "server_port": 443,
+    "password": "PASSWORD",
+    "tls": {
+      "enabled": true,
+      "server_name": "onering:neva.jhopanstore.my.id:support.zoom.us"
+    }
+  }]
+}
+```
+
+| Field | Isi | Keterangan |
+|---|---|---|
+| `server` | bug domain | TCP dial target |
+| `server_name` | `onering:REAL:BUG` | format OneRing |
+| WS `Host` | real domain | header WebSocket |
 
 ---
 
-## Deploy
+## 🚀 Deploy
 
-### VPS / server Linux
+### VPS / Server Linux
 
 ```bash
 scp dist/sing-box.linux.amd64.onering root@SERVER:/usr/local/bin/sing-box
 ssh root@SERVER 'chmod +x /usr/local/bin/sing-box && sing-box version'
 ```
 
-### OpenWrt (arm64)
+### OpenWrt ARM64
 
 ```bash
-scp dist/sing-box.linux.arm64.onering root@ROUTER:/tmp/sing-box
-ssh root@ROUTER '
+scp dist/sing-box.linux.arm64.onering root@192.168.1.1:/tmp/sing-box
+ssh root@192.168.1.1 '
   cp /usr/bin/sing-box /usr/bin/sing-box.bak
-  mv /tmp/sing-box /usr/bin/sing-box
-  chmod +x /usr/bin/sing-box
+  mv /tmp/sing-box /usr/bin/sing-box && chmod +x /usr/bin/sing-box
   sing-box version
 '
 ```
@@ -213,50 +233,46 @@ dist\sing-box.windows.amd64.onering.exe run -c config.json
 
 ---
 
-## Update ke versi sing-box baru
+## 🔄 Update ke Versi Baru
 
 ```bash
 bash apply.sh --list
-bash build.sh --force --ver vNEW all
+bash build.sh --force --ver v1.x.y all
 bash verify.sh
 ```
 
-Kalau patch conflict:
+**Jika patch conflict:**
 
 ```bash
 cd sing-box
 git apply --reject ../onering.patch
-# edit manual std_client.go + utls_client.go
+# edit manual common/tls/std_client.go + utls_client.go
 # tambah ParseOneRing call setelah serverName di-set
 git add common/tls/
 git commit -m "OneRing"
 git diff HEAD~1 common/tls/std_client.go common/tls/utls_client.go > ../onering.patch
-cd ..
-bash build.sh all
+cd .. && bash build.sh all
 ```
 
 ---
 
-## Perbedaan dari xray-onering
+## 🌐 Ekosistem OneRing
 
-| | xray-onering | singbox-onering |
+| Repo | Engine | Config key |
 |---|---|---|
-| Engine | Xray-core (XTLS) | sing-box (SagerNet) |
-| Patch | 1 file, 28 baris | 3 file (1 baru + 2 patch) |
-| Config key | `serverName` | `server_name` |
-| uTLS | via fingerprint | native `utls.enabled` |
-| Protokol | VLESS/VMess/WS/TLS | semua sing-box protocol |
-| Format binary | `xray.*.onering` | `sing-box.*.onering` |
+| [xray-onering](https://github.com/jhopan/xray-onering) | Xray-core | `serverName` |
+| **[singbox-onering](https://github.com/jhopan/singbox-onering)** ← kamu di sini | sing-box | `server_name` |
+| [clash-onering](https://github.com/jhopan/clash-onering) | Mihomo/Clash | `servername` / `sni` |
 
 ---
 
-## Credits
+## 📜 Credits & Lisensi
 
 | | |
 |---|---|
-| **Developer kit** | **JhopanStore** |
-| **Metode OneRing** | [dharak36/xray-onering](https://github.com/dharak36/xray-onering) |
-| **Engine** | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) (GPL-3.0) |
+| 👨‍💻 Developer kit | **JhopanStore** |
+| 💡 Metode OneRing | [dharak36/xray-onering](https://github.com/dharak36/xray-onering) |
+| ⚙️ Engine | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — GPL-3.0 |
 
-Kit ini (script, patch, docs) lisensi **MIT**.  
-Binary hasil build mengandung sing-box (GPL-3.0 upstream).
+**Kit ini** (patch, script, docs): **MIT License** © JhopanStore  
+**Binary hasil build**: mengandung sing-box (GPL-3.0 upstream)
