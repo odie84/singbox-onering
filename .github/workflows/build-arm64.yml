@@ -22,8 +22,10 @@ jobs:
           cache: false
 
       - name: Clone & Auto-Patch Sing-Box
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 --branch ${{ github.event.inputs.version }} https://github.com
+          gh repo clone SagerNet/sing-box -- --depth 1 --branch ${{ github.event.inputs.version }}
           cp onering.go sing-box/common/tls/onering.go
           python3 - << 'EOF'
           import re
@@ -54,10 +56,11 @@ jobs:
         run: |
           mkdir -p dist
           cd sing-box
+          MODULE=$(go list -m)
           TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale"
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
             -v -trimpath -tags "$TAGS" \
-            -ldflags "-X https://github.com{{ github.event.inputs.version }} -s -w -buildid=" \
+            -ldflags "-X ${MODULE}/constant.Version=${{ github.event.inputs.version }} -s -w -buildid=" \
             -o ../dist/sing-box.linux.arm64.onering ./cmd/sing-box
 
       - name: Upload Binary Artifact
