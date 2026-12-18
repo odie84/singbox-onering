@@ -26,13 +26,12 @@ jobs:
           git clone --depth 1 --branch ${{ github.event.inputs.version }} https://github.com
           cp onering.go sing-box/common/tls/onering.go
           python3 - << 'EOF'
-          import re, glob
+          import re
 
           for path in ["sing-box/common/tls/std_client.go", "sing-box/common/tls/utls_client.go"]:
               with open(path, "r") as f:
                   code = f.read()
 
-              # Sisipkan ParseOneRing tepat setelah baris penetapan ServerName
               patched, count = re.subn(
                   r'(serverName\s*:?=\s*[^\n]+)',
                   r'\1\n\tif real, _ := ParseOneRing(serverName); real != "" {\n\t\tserverName = real\n\t}',
