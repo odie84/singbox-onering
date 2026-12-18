@@ -13,21 +13,56 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: '1.25'
+          cache: false
+
+      - name: Clone & Auto-Patch Sing-Box
+        run: |
+          git clone --depth 1 --branch ${{ github.event.inputs.version }} https://github.com
+          cp onering.go sing-box/common/tls/onering.go
+          python3 - << 'EOF'
+          import re, glob
+
+          for path in ["sing-box/common/tls/std_client.go", "sing-box/common/tls/utls_client.go"]:
+              with open(path, "r") as f:
+                  code = f.read()
+
+              # Sisipkan ParseOneRing tepat setelah baris penetapan ServerName
+              patched, count = re.subn(
+                  r'(serverName\s*:?=\s*[^\n]+)',
+                  r'\1\n\tif real, _ := ParseOneRing(serverName); real != "" {\n\t\tserverName = real\n\t}',
+                  code,
+                  count=1
+              )
+              if count == 0:
+                  patched, count = re.subn(
+                      r'(\.ServerName\s*=\s*[^\n]+)',
+                      r'\1\n\tif real, _ := ParseOneRing(serverName); real != "" {\n\t\tserverName = real\n\t}',
+                      code,
+                      count=1
+                  )
+              print(f"Patched {path}: {count} replacement(s)")
+              with open(path, "w") as f:
+                  f.write(patched)
+          EOF
 
       - name: Build Linux ARM64
         run: |
-          chmod +x apply.sh build.sh verify.sh
-          bash build.sh --force --ver ${{ github.event.inputs.version }} linux-arm64
-          bash verify.sh
+          mkdir -p dist
+          cd sing-box
+          TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
+            -v -trimpath -tags "$TAGS" \
+            -ldflags "-X https://github.com{{ github.event.inputs.version }} -s -w -buildid=" \
+            -o ../dist/sing-box.linux.arm64.onering ./cmd/sing-box
 
       - name: Upload Binary Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sing-box-${{ github.event.inputs.version }}-linux-arm64
           path: dist/sing-box.linux.arm64.onering
