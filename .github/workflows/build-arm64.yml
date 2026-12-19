@@ -22,7 +22,7 @@ jobs:
         with:
           go-version: '1.26'
 
-      - name: Prepare & Patch Sing-Box (TLS + gRPC Authority)
+      - name: Prepare & Patch Sing-Box (TLS + v2raygrpc)
         run: |
           if [ ! -f "onering.go" ]; then
             KIT_HOST="github.com"
@@ -64,20 +64,16 @@ jobs:
               open(f, "w").write(s)
               print(f"[+] Patched TLS SNI in {f}")
 
-          # 2. Patch gRPC :authority agar mengirim domain REAL dari onering:REAL:BUG
-          tls_pkg = "github.com" + "/sagernet/sing-box/common/tls"
-          for path in glob.glob("sb/transport/v2raygrpc*/*client*.go"):
+          # 2. Patch v2raygrpc (lite_client.go & client.go): potong onering:REAL:BUG pada tlsConfig.ServerName()
+          for path in glob.glob("sb/transport/v2raygrpc/*.go"):
               s = open(path).read()
-              if tls_pkg not in s:
-                  s = s.replace('import (\n', f'import (\n\tsbtls "{tls_pkg}"\n', 1)
-              s = re.sub(
-                  r'(serverAddr\.Addr|authority)(\s*[,)])',
-                  r'func(def string) string { if tlsConfig != nil { if r, _ := sbtls.ParseOneRing(tlsConfig.ServerName()); r != "" { return r } }; return def }(\1)\2',
-                  s,
-                  count=2
-              )
-              open(path, "w").write(s)
-              print(f"[+] Patched gRPC authority in {path}")
+              if "tlsConfig.ServerName()" in s:
+                  s = s.replace(
+                      "tlsConfig.ServerName()",
+                      'func(sn string) string { if r, _ := tls.ParseOneRing(sn); r != "" { return r }; return sn }(tlsConfig.ServerName())'
+                  )
+                  open(path, "w").write(s)
+                  print(f"[+] Patched tlsConfig.ServerName() in {path}")
           EOF
 
       - name: Build ARM64
