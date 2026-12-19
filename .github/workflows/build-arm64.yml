@@ -3,68 +3,98 @@ name: Build Sing-Box OneRing ARM64
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Versi tag sing-box (contoh: v1.14.9)'
+      ver:
+        description: 'Versi tag Sing-box (ketik latest atau misal v1.14.8)'
         required: true
-        default: 'v1.14.9'
+        default: 'latest'
+        type: string
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v6
 
-      - name: Setup Go
-        uses: actions/setup-go@v6
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.26
+        uses: actions/setup-go@v5
         with:
           go-version: '1.26'
-          cache: false
 
-      - name: Clone & Auto-Patch Sing-Box
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare & Patch Sing-Box (TLS + gRPC Authority)
         run: |
-          gh repo clone SagerNet/sing-box -- --depth 1 --branch ${{ github.event.inputs.version }}
-          cp onering.go sing-box/common/tls/onering.go
+          if [ ! -f "onering.go" ]; then
+            KIT_HOST="github.com"
+            KIT_PATH="jhopan/singbox-onering.git"
+            git clone "https://${KIT_HOST}/${KIT_PATH}" kit && cp kit/onering.go . && rm -rf kit
+          fi
+
+          TARGET_VER="${{ github.event.inputs.ver }}"
+          if [ "$TARGET_VER" = "latest" ] || [ -z "$TARGET_VER" ]; then
+            UP_HOST="github.com"
+            UP_REPO="SagerNet/sing-box"
+            LATEST_URL=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://${UP_HOST}/${UP_REPO}/releases/latest")
+            TARGET_VER=$(basename "$LATEST_URL")
+          fi
+          echo "TARGET_VER=$TARGET_VER" >> $GITHUB_ENV
+          echo "[*] Building Sing-box versi: $TARGET_VER"
+
+          rm -rf sb
+          SB_HOST="github.com"
+          SB_REPO="SagerNet/sing-box.git"
+          git clone --depth 1 --branch "$TARGET_VER" "https://${SB_HOST}/${SB_REPO}" sb
+          cp onering.go sb/common/tls/onering.go
+
+          BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          sed -i "s/\"sing-box version \"/\"sing-box-onering version \"/g" sb/cmd/sing-box/cmd_version.go
+          sed -i "s/constant\.Version/constant.Version + \" (${BUILD_TIME})\"/g" sb/cmd/sing-box/cmd_version.go
+
           python3 - << 'EOF'
-          import re
+          import glob, re
 
-          for path in ["sing-box/common/tls/std_client.go", "sing-box/common/tls/utls_client.go"]:
-              with open(path, "r") as f:
-                  code = f.read()
-
-              patched, count = re.subn(
-                  r'(serverName\s*:?=\s*[^\n]+)',
-                  r'\1\n\tif real, _ := ParseOneRing(serverName); real != "" {\n\t\tserverName = real\n\t}',
-                  code,
-                  count=1
+          # 1. Patch TLS ClientHello SNI OneRing
+          for f in ["sb/common/tls/std_client.go", "sb/common/tls/utls_client.go"]:
+              s = open(f).read()
+              s = re.sub(
+                  r'(\bServerName\s*)(:\s*|=\s*)([^\n,]+)(,?)',
+                  r'\1\2func(x string) string { if r, _ := ParseOneRing(x); r != "" { return r }; return x }(\3)\4',
+                  s
               )
-              if count == 0:
-                  patched, count = re.subn(
-                      r'(\.ServerName\s*=\s*[^\n]+)',
-                      r'\1\n\tif real, _ := ParseOneRing(serverName); real != "" {\n\t\tserverName = real\n\t}',
-                      code,
-                      count=1
-                  )
-              print(f"Patched {path}: {count} replacement(s)")
-              with open(path, "w") as f:
-                  f.write(patched)
+              open(f, "w").write(s)
+              print(f"[+] Patched TLS SNI in {f}")
+
+          # 2. Patch gRPC :authority agar mengirim domain REAL dari onering:REAL:BUG
+          tls_pkg = "github.com" + "/sagernet/sing-box/common/tls"
+          for path in glob.glob("sb/transport/v2raygrpc*/*client*.go"):
+              s = open(path).read()
+              if tls_pkg not in s:
+                  s = s.replace('import (\n', f'import (\n\tsbtls "{tls_pkg}"\n', 1)
+              s = re.sub(
+                  r'(serverAddr\.Addr|authority)(\s*[,)])',
+                  r'func(def string) string { if tlsConfig != nil { if r, _ := sbtls.ParseOneRing(tlsConfig.ServerName()); r != "" { return r } }; return def }(\1)\2',
+                  s,
+                  count=2
+              )
+              open(path, "w").write(s)
+              print(f"[+] Patched gRPC authority in {path}")
           EOF
 
-      - name: Build Linux ARM64
+      - name: Build ARM64
         run: |
-          mkdir -p dist
-          cd sing-box
-          MODULE=$(go list -m)
+          mkdir -p dist && cd sb
+          VER_NUM="${{ env.TARGET_VER }}"
+          VER_NUM="${VER_NUM#v}"
+          MOD_HOST="github.com"
+          MOD_PATH="sagernet/sing-box/constant"
           TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale"
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
-            -v -trimpath -tags "$TAGS" \
-            -ldflags "-X ${MODULE}/constant.Version=${{ github.event.inputs.version }} -s -w -buildid=" \
-            -o ../dist/sing-box.linux.arm64.onering ./cmd/sing-box
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags "$TAGS" \
+            -ldflags "-s -w -buildid= -X ${MOD_HOST}/${MOD_PATH}.Version=${VER_NUM}" \
+            -o ../dist/sing-box-onering-arm64 ./cmd/sing-box
+          file ../dist/sing-box-onering-arm64
 
-      - name: Upload Binary Artifact
-        uses: actions/upload-artifact@v6
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: sing-box-${{ github.event.inputs.version }}-linux-arm64
-          path: dist/sing-box.linux.arm64.onering
+          name: sing-box-${{ env.TARGET_VER }}-onering-arm64
+          path: dist/sing-box-onering-arm64
