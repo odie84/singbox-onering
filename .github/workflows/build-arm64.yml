@@ -22,7 +22,7 @@ jobs:
         with:
           go-version: '1.26'
 
-      - name: Prepare & Patch Sing-Box (TLS + v2raygrpc)
+      - name: Prepare & Patch Sing-Box (TLS + v2raygrpclite)
         run: |
           if [ ! -f "onering.go" ]; then
             KIT_HOST="github.com"
@@ -51,7 +51,7 @@ jobs:
           sed -i "s/constant\.Version/constant.Version + \" (${BUILD_TIME})\"/g" sb/cmd/sing-box/cmd_version.go
 
           python3 - << 'EOF'
-          import glob, re
+          import re
 
           # 1. Patch TLS ClientHello SNI OneRing
           for f in ["sb/common/tls/std_client.go", "sb/common/tls/utls_client.go"]:
@@ -64,16 +64,22 @@ jobs:
               open(f, "w").write(s)
               print(f"[+] Patched TLS SNI in {f}")
 
-          # 2. Patch v2raygrpc (lite_client.go & client.go): potong onering:REAL:BUG pada tlsConfig.ServerName()
-          for path in glob.glob("sb/transport/v2raygrpc/*.go"):
-              s = open(path).read()
-              if "tlsConfig.ServerName()" in s:
-                  s = s.replace(
-                      "tlsConfig.ServerName()",
-                      'func(sn string) string { if r, _ := tls.ParseOneRing(sn); r != "" { return r }; return sn }(tlsConfig.ServerName())'
-                  )
-                  open(path, "w").write(s)
-                  print(f"[+] Patched tlsConfig.ServerName() in {path}")
+          # 2. Patch sb/transport/v2raygrpclite/client.go pada url.URL Host
+          g_file = "sb/transport/v2raygrpclite/client.go"
+          gs = open(g_file).read()
+          tls_import = '"github.com' + '/sagernet/sing-box/common/tls"'
+          if tls_import not in gs:
+              gs = gs.replace('import (\n', f'import (\n\t{tls_import}\n', 1)
+
+          gs_new, count = re.subn(
+              r'(\bHost\s*:\s*)([^\n,]+)(,)',
+              r'\1func(h string) string { if tlsConfig != nil { if r, _ := tls.ParseOneRing(tlsConfig.ServerName()); r != "" { return r } }; return h }(\2)\3',
+              gs,
+              count=1
+          )
+          assert count == 1, f"Gagal menemukan field Host di {g_file}!"
+          open(g_file, "w").write(gs_new)
+          print(f"[+] Patched Host in {g_file}")
           EOF
 
       - name: Build ARM64
